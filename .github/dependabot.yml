@@ -42,3 +42,16 @@ updates:
       actions:
         patterns:
           - "*"
+  # Base images for the nightly database backup job. They are pinned by digest,
+  # so without this they would never pick up security fixes.
+  - package-ecosystem: docker
+    directory: /backup
+    schedule:
+      interval: weekly
+      day: monday
+      time: "08:00"
+      timezone: America/Chicago
+    ignore:
+      # Move to a new Postgres major only when the live database does.
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]
