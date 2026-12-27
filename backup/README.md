@@ -8,8 +8,8 @@ inside the container to prove it works, then uploads it to the private
 A successful run ends its log with `BACKUP OK`. Any problem logs
 `BACKUP FAILED`, exits non-zero and leaves older backups alone.
 
-The service is pinned to a commit, so edits here take effect only after its
-source is updated in Railway.
+The service deploys from `main`, and only when something in `backup/` changes.
+After changing this folder, check that the next run still logs `BACKUP OK`.
 
 ## Restore
 
