@@ -1,4 +1,4 @@
-# Project rules for Claude
+# Project rules for Agents
 
 ## Railway
 - **Never use Railway's AI agent tool** (`mcp__Railway__railway-agent`). It spins up billed VMs. Use the direct Railway MCP tools (logs, variables, deployments, etc.) or the Railway CLI instead. If a task seems to need it, stop and ask the user.
