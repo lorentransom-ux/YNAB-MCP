@@ -9,6 +9,7 @@ import { initAlerts } from './alerts.js';
 import { initConfigStore, seedConfigFromEnv } from './config.js';
 import { handleInboundTelegram } from './telegram-chat.js';
 import { getTelegramHealth, isTelegramConfigured, registerTelegramWebhook } from './telegram.js';
+import { resolveLlmConfig } from './assistant.js';
 
 const PORT = parseInt(process.env.PORT ?? '3000', 10);
 const SERVER_URL = process.env.SERVER_URL ?? `http://localhost:${PORT}`;
@@ -126,8 +127,13 @@ app.listen(PORT, '0.0.0.0', async () => {
   if (!process.env.YNAB_TOKEN) {
     console.warn('[YNAB-MCP] WARNING: YNAB_TOKEN is not set');
   }
-  if (!process.env.ANTHROPIC_API_KEY) {
-    console.warn('[YNAB-MCP] WARNING: ANTHROPIC_API_KEY is not set — Telegram chat will fail on first message');
+  const llmStatus = resolveLlmConfig();
+  if ('errors' in llmStatus) {
+    console.warn(`[YNAB-MCP] WARNING: LLM chat not configured (${llmStatus.errors.join('; ')}) — Telegram chat will fail on first message`);
+  } else {
+    const { baseURL, model, apiMode, reasoningEffort, timeoutMs } = llmStatus.config;
+    const effort = reasoningEffort ? `, reasoning=${reasoningEffort}` : '';
+    console.log(`[YNAB-MCP] LLM configured: model=${model}, mode=${apiMode}, baseURL=${baseURL}${effort}, timeout=${timeoutMs}ms`);
   }
   if (!isTelegramConfigured()) {
     console.warn('[YNAB-MCP] WARNING: TELEGRAM_BOT_TOKEN is not set — Telegram chat disabled');

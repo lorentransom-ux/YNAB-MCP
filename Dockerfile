@@ -26,7 +26,7 @@ RUN npm ci --omit=dev
 # Compiled JavaScript from the build stage.
 COPY --from=builder /app/dist ./dist
 
-# Secrets (YNAB_TOKEN, ANTHROPIC_API_KEY, TELEGRAM_*, etc.) are intentionally NOT
+# Secrets (YNAB_TOKEN, LLM_API_KEY, TELEGRAM_*, etc.) are intentionally NOT
 # declared as ARG/ENV here — Railway injects them as runtime environment
 # variables, so they never enter the build context or image layers.
 
