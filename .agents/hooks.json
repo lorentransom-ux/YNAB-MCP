@@ -1,0 +1,16 @@
+{
+  "railway-guard": {
+    "PreToolUse": [
+      {
+        "matcher": ".*mcp.*|.*railway.*|.*create-tcp-proxy.*|.*generate-domain.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./hooks/railway-guard.mjs",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
