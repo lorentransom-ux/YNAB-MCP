@@ -1,12 +1,11 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
-import type Anthropic from '@anthropic-ai/sdk';
 import type { Request, Response } from 'express';
 import { loadConfig } from './config.js';
 import { sendTelegram, webhookSecret } from './telegram.js';
-import { fetchYnabContext, askClaude, withTimeout } from './assistant.js';
+import { fetchYnabContext, askAssistant, getLlmTimeoutMs, withTimeout, type ChatMessage } from './assistant.js';
 
-// Telegram handles up to 4096 chars; cap replies well under that and let Claude
-// use line breaks / light Markdown.
+// Telegram handles up to 4096 chars; cap replies well under that and let the
+// assistant use line breaks / light Markdown.
 const MAX_TELEGRAM_LENGTH = 1000;
 
 // Short-term conversation memory, per chat. Held in process memory only: it's lost
@@ -16,12 +15,12 @@ const HISTORY_TTL_MS = 30 * 60 * 1000; // forget a conversation after 30 min idl
 const RESET_COMMANDS = new Set(['/reset', '/new', '/start']);
 
 interface ChatHistory {
-  messages: Anthropic.MessageParam[];
+  messages: ChatMessage[];
   lastActive: number;
 }
 const histories = new Map<number, ChatHistory>();
 
-function getHistory(chatId: number): Anthropic.MessageParam[] {
+function getHistory(chatId: number): ChatMessage[] {
   const entry = histories.get(chatId);
   if (!entry) return [];
   if (Date.now() - entry.lastActive > HISTORY_TTL_MS) {
@@ -111,14 +110,14 @@ export async function handleInboundTelegram(req: Request, res: Response): Promis
 
   try {
     const answer = await withTimeout(
-      askClaude(user, ynabContext, body, MAX_TELEGRAM_LENGTH, getHistory(chatId)),
-      15000,
-      'Claude'
+      askAssistant(user, ynabContext, body, MAX_TELEGRAM_LENGTH, getHistory(chatId)),
+      getLlmTimeoutMs(),
+      'LLM'
     );
     rememberTurn(chatId, body, answer);
     await sendReply(res, chatId, answer);
   } catch (err) {
-    console.error('[Telegram Chat] Claude error:', err instanceof Error ? err.message : err);
+    console.error('[Telegram Chat] LLM error:', err instanceof Error ? err.message : err);
     await sendReply(res, chatId, "Sorry, couldn't get a response from the assistant right now. Try again in a moment.");
   }
 }

@@ -9,10 +9,10 @@
     "dev": "tsx watch src/index.ts"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.25.0",
     "@modelcontextprotocol/sdk": "^1.32.3",
     "express": "^5.3.0",
     "node-cron": "^4.6.1",
+    "openai": "^7.83.0",
     "pg": "^8.23.1",
     "ynab": "^5.1.0",
     "zod": "^4.6.7"

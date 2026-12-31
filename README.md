@@ -153,7 +153,7 @@ The server can, over a Telegram bot:
 - **Send a scheduled digest** of each person's chosen YNAB category balances, on a schedule they control.
 - **Answer plain-English budget questions** any time the user messages the bot.
 
-No phone number, no carrier registration, no 10DLC — a Telegram bot is free and works anywhere. Both features reuse the same YNAB-fetch + Claude logic (`src/assistant.ts`).
+No phone number, no carrier registration, no 10DLC — a Telegram bot is free and works anywhere. Scheduled digests (`src/scheduler.ts`) and proactive balance alerts (`src/alerts.ts`) run purely in code against YNAB with no LLM call; interactive budget chat (`src/telegram-chat.ts` + `src/assistant.ts`) uses any OpenAI-compatible LLM provider you configure via environment variables.
 
 **Example digest:**
 ```
@@ -175,7 +175,7 @@ You: Are we over budget anywhere?
 YNAB: Yes — Clothing is -$23.10 and Entertainment is -$8.00.
 ```
 
-Chat replies are kept under ~1000 characters and may use light Markdown. Each message is a fresh query — no conversation history is retained between messages.
+Chat replies are kept under ~1000 characters and may use light Markdown. Up to 6 recent Q&A turns are kept in memory per chat (expiring after 30 minutes of inactivity, or reset immediately with `/reset`, `/new`, or `/start`).
 
 ### Adjusting your digest by chat
 
@@ -216,13 +216,43 @@ Balances are checked every two hours, every day (in your timezone). You get **on
 ### Setup
 
 1. **Create a bot:** message [@BotFather](https://t.me/BotFather) on Telegram → `/newbot` → copy the token it gives you.
-2. Add `ANTHROPIC_API_KEY` (from console.anthropic.com) and `TELEGRAM_BOT_TOKEN` to your Railway service's **Variables** tab. Optionally set `TELEGRAM_WEBHOOK_SECRET` to any random string for webhook verification.
+2. Add your LLM variables (`LLM_API_KEY`, `LLM_BASE_URL`, `LLM_MODEL` — see [LLM Provider Configuration](#llm-provider-configuration-telegram-chat) below) and `TELEGRAM_BOT_TOKEN` to your Railway service's **Variables** tab. Optionally set `TELEGRAM_WEBHOOK_SECRET` to any random string for webhook verification.
 3. **Deploy.** On startup the server automatically registers its webhook with Telegram, pointing at `https://your-app.railway.app/telegram` (it uses your `SERVER_URL`, which must be HTTPS).
 4. **Find each chat ID:** have the user send any message to the bot. The server logs `[Telegram Chat] Ignored message from unrecognized chat: <id>` — that `<id>` is their numeric chat ID.
 5. Add that ID to the user via `USER1_TELEGRAM_ID` / `USER2_TELEGRAM_ID` (env var). Redeploy/restart so it's reconciled on startup.
 6. The user messages the bot again and gets budget answers, and their scheduled digest now delivers to that chat.
 
 Only chat IDs listed in a user's `telegramChatId` will receive replies or digests — messages from other chats are logged and ignored.
+
+### LLM Provider Configuration (Telegram Chat)
+
+The Telegram assistant uses the standard `openai` SDK pointed at whichever OpenAI-compatible provider you configure via Railway environment variables — so switching models or providers never requires a code change. (Your `/mcp` endpoint, scheduled digests, and balance alerts do not use these variables.)
+
+| Variable | Required | Default | Description |
+|----------|----------|---------|-------------|
+| `LLM_API_KEY` | Yes (for chat) | — | API key for your chosen provider |
+| `LLM_BASE_URL` | Yes (for chat) | — | Provider OpenAI-compatible base URL (e.g. `https://api.x.ai/v1`) |
+| `LLM_MODEL` | Yes (for chat) | — | Model ID to call (e.g. `grok-4.20-non-reasoning` or `grok-4.7`) |
+| `LLM_API_MODE` | No | `responses` | Wire format: `responses` (`POST /v1/responses`) or `chat` (`POST /v1/chat/completions`) |
+| `LLM_REASONING_EFFORT` | No | *(omitted)* | Optional reasoning effort (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`). Leave unset for non-reasoning models so the parameter isn't sent |
+| `LLM_TIMEOUT_MS` | No | `25000` | Request timeout in milliseconds (integer ≥ 1000) |
+
+#### Choosing `LLM_API_MODE`: `responses` vs `chat`
+
+- **`responses` (default):** Calls `POST /v1/responses` with `store: false` (so your household budget snapshot is not kept in 30-day provider-side response storage) and replays full output items (including encrypted reasoning) across tool-call turns. Use this for **xAI (Grok)** and **OpenAI**, where Responses is the primary, non-deprecated API.
+- **`chat`:** Calls `POST /v1/chat/completions`, the universal OpenAI-compatible format supported by nearly every other provider and gateway (**Google Gemini**, **OpenRouter**, **Mistral**, **DeepSeek**, **Ollama**, etc.). Switch `LLM_API_MODE=chat` whenever you point `LLM_BASE_URL` at a provider that doesn't implement `/v1/responses`.
+
+#### Provider presets (swap via Railway Variables only)
+
+| Provider | `LLM_BASE_URL` | `LLM_MODEL` (example) | `LLM_API_MODE` | `LLM_REASONING_EFFORT` |
+|----------|----------------|-----------------------|----------------|------------------------|
+| **xAI Grok (fast, recommended start)** | `https://api.x.ai/v1` | `grok-4.20-non-reasoning` | `responses` *(default)* | *(leave unset)* |
+| **xAI Grok (flagship reasoning)** | `https://api.x.ai/v1` | `grok-4.7` | `responses` *(default)* | `low` |
+| **OpenAI** | `https://api.openai.com/v1` | `gpt-5-mini` | `responses` *(default)* | `low` *(optional)* |
+| **Google Gemini** | `https://generativelanguage.googleapis.com/v1beta/openai/` | `gemini-2.5-flash` | `chat` | *(leave unset)* |
+| **OpenRouter (multi-provider)** | `https://openrouter.ai/api/v1` | `x-ai/grok-4.20-non-reasoning` | `chat` | *(leave unset)* |
+
+> **Tip:** On startup the server logs `[YNAB-MCP] LLM configured: model=..., mode=..., baseURL=...` (never logging the key) or an explicit warning if any `LLM_*` variable is missing or invalid.
 
 ### Environment Variables
 
@@ -234,8 +264,16 @@ TELEGRAM_BOT_TOKEN=123456:ABC-your-bot-token-from-botfather
 # Optional but recommended — an arbitrary string you invent; verifies inbound webhooks
 TELEGRAM_WEBHOOK_SECRET=some-long-random-string
 
-# Claude (required for budget chat)
-ANTHROPIC_API_KEY=your_anthropic_key_here
+# LLM provider (required for Telegram budget chat — example uses xAI Grok)
+LLM_API_KEY=your_provider_api_key_here
+LLM_BASE_URL=https://api.x.ai/v1
+LLM_MODEL=grok-4.20-non-reasoning
+# Optional: "responses" (default, for xAI/OpenAI) or "chat" (for Gemini/OpenRouter/etc.)
+# LLM_API_MODE=responses
+# Optional: only set for reasoning models (e.g. low with grok-4.7); omit for non-reasoning models
+# LLM_REASONING_EFFORT=low
+# Optional: timeout in ms (defaults to 25000)
+# LLM_TIMEOUT_MS=25000
 
 # User 1
 USER1_NAME=Loren
@@ -338,7 +376,9 @@ YNAB_TOKEN=your_ynab_token_here
 SERVER_URL=http://localhost:3000
 
 # Optional — Telegram integration (omit to disable)
-ANTHROPIC_API_KEY=your_anthropic_key_here
+LLM_API_KEY=your_provider_api_key_here
+LLM_BASE_URL=https://api.x.ai/v1
+LLM_MODEL=grok-4.20-non-reasoning
 TELEGRAM_BOT_TOKEN=your_bot_token_here
 TELEGRAM_WEBHOOK_SECRET=some-long-random-string
 
